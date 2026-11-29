@@ -1,4 +1,5 @@
 import { createSurfaceKeyboard } from './ui/surfaceKeyboard.js';
+import { flyToLandmark, searchAndFlyTo } from './locations.js';
 
 // First-run mission launcher.
 //
@@ -89,6 +90,15 @@ export function environmentalLabel(choice = ENVIRONMENTAL_LABEL_CHOICE) {
 
 /** @type {Readonly<Record<string, object>>} */
 export const FIRST_RUN_MISSIONS = Object.freeze({
+  // Fly to where the visitor actually is and light up what is public around
+  // them. The browser asks permission itself; the coordinates never leave the
+  // page (they only steer the camera), and the two layers rank by what is in
+  // view, so the nearest cameras and stations come first on arrival.
+  'near-you': Object.freeze({
+    kind: 'near-you',
+    layerIds: Object.freeze(['cctv', 'radio']),
+    busyText: 'Finding your location…',
+  }),
   contacts: Object.freeze({
     kind: 'context',
     contextMode: 'contacts',
@@ -247,6 +257,53 @@ export function rememberFirstRunSessionDismissed(sessionStorageRef) {
   writeStored('session', sessionStorageRef, FIRST_RUN_SESSION_KEY, 'dismissed');
 }
 
+/** Framing distance for the NEAR YOU arrival: a few city blocks across. */
+const NEAR_YOU_RANGE_M = 4000;
+/** Give the permission prompt time to be answered, then stop waiting. */
+const LOCATE_TIMEOUT_MS = 15000;
+
+/**
+ * Ask the browser for the visitor's position. Resolves null on refusal,
+ * timeout, an insecure context or a browser without geolocation — never throws.
+ * A coarse, cached fix is enough: this only frames the camera.
+ *
+ * @param {Navigator} [navigatorRef]
+ * @returns {Promise<{lat: number, lon: number}|null>}
+ */
+export function locateVisitor(navigatorRef = globalThis.navigator) {
+  return new Promise((resolve) => {
+    const geolocation = navigatorRef?.geolocation;
+    if (typeof geolocation?.getCurrentPosition !== 'function') {
+      resolve(null);
+      return;
+    }
+    try {
+      geolocation.getCurrentPosition(
+        (position) => {
+          const lat = Number(position?.coords?.latitude);
+          const lon = Number(position?.coords?.longitude);
+          resolve(
+            Number.isFinite(lat) &&
+              Number.isFinite(lon) &&
+              Math.abs(lat) <= 90 &&
+              Math.abs(lon) <= 180
+              ? { lat, lon }
+              : null,
+          );
+        },
+        () => resolve(null),
+        {
+          enableHighAccuracy: false,
+          timeout: LOCATE_TIMEOUT_MS,
+          maximumAge: 10 * 60 * 1000,
+        },
+      );
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 /**
  * Run a launcher choice against the app's existing internal APIs.
  *
@@ -258,11 +315,23 @@ export function rememberFirstRunSessionDismissed(sessionStorageRef) {
  * @param {(mode: string) => Promise<object>} deps.setContextMode
  * @param {(layerId: string) => Promise<boolean>} deps.setLayerEnabled
  * @param {() => Promise<any>} deps.flyToGlobe
+ * @param {() => Promise<{lat: number, lon: number}|null>} [deps.locate] Visitor position, or null.
+ * @param {(place: {lat: number, lon: number}) => Promise<any>|any} [deps.flyToPlace]
+ * @param {string} [deps.placeQuery] A place the visitor typed; overrides `locate`.
+ * @param {(query: string) => Promise<any>} [deps.flyToQuery] Geocode + fly; falsy when not found.
  * @returns {Promise<{ok: boolean, choice: string, result?: object, failedLayerIds?: string[]}>}
  */
 export async function runFirstRunChoice(
   choice,
-  { setContextMode, setLayerEnabled, flyToGlobe },
+  {
+    setContextMode,
+    setLayerEnabled,
+    flyToGlobe,
+    locate,
+    flyToPlace,
+    placeQuery = '',
+    flyToQuery,
+  },
 ) {
   const mission = FIRST_RUN_MISSIONS[choice];
   if (!mission) return { ok: false, choice };
@@ -270,6 +339,50 @@ export async function runFirstRunChoice(
   if (mission.kind === 'context') {
     const result = await setContextMode(mission.contextMode);
     return { ok: Boolean(result?.ok), choice, result };
+  }
+  if (mission.kind === 'near-you') {
+    // Location first: with no fix there is nothing to frame, and enabling
+    // layers over a wrong view would just be the globe mission under another
+    // name. A refusal or timeout is reported, never guessed around.
+    const query = String(placeQuery ?? '').trim();
+    let place = null;
+    let nearFlight = Promise.resolve(null);
+    if (query) {
+      // A typed place wins over the device position: the visitor named it.
+      // `flyToQuery` geocodes and starts the flight; a miss is a miss, never a
+      // silent fall back to somewhere the visitor did not ask for.
+      let found = null;
+      try {
+        found = await flyToQuery?.(query);
+      } catch {
+        found = null;
+      }
+      if (!found) return { ok: false, choice, reason: 'place' };
+    } else {
+      try {
+        place = await locate?.();
+      } catch {
+        place = null;
+      }
+      if (!place) return { ok: false, choice, reason: 'location' };
+      nearFlight = Promise.resolve()
+        .then(() => flyToPlace(place))
+        .catch(() => null);
+    }
+    const nearOutcomes = await Promise.all(
+      mission.layerIds.map(async (layerId) => {
+        try {
+          return { layerId, ok: (await setLayerEnabled(layerId)) !== false };
+        } catch {
+          return { layerId, ok: false };
+        }
+      }),
+    );
+    await nearFlight;
+    const nearFailed = nearOutcomes
+      .filter((entry) => !entry.ok)
+      .map((entry) => entry.layerId);
+    return { ok: nearFailed.length === 0, choice, failedLayerIds: nearFailed };
   }
   // Globe missions: start the pull-out and the layer work together so the
   // camera is already moving while the feeds spin up. The flight is framing,
@@ -445,9 +558,11 @@ export function initFirstRunExperience({
       status.textContent = defaultStatus;
   };
 
-  const onChoice = async (event) => {
+  const placeInput = root.querySelector('[data-first-run-place]');
+  const placeForm = root.querySelector('[data-first-run-place-form]');
+
+  const launch = async (choice, { query = '' } = {}) => {
     if (busy || closing) return;
-    const choice = event.currentTarget?.dataset?.firstRunChoice;
     if (!FIRST_RUN_MISSIONS[choice]) return;
     if (status) delete status.dataset.sticky;
     setBusy(true, choice);
@@ -472,6 +587,19 @@ export function initFirstRunExperience({
         setLayerEnabled: (layerId) =>
           dataManager.setEnabled(layerId, true, { origin: 'user' }),
         flyToGlobe: () => styleManager.resetToGlobeView(),
+        locate: () => locateVisitor(),
+        placeQuery: query,
+        flyToQuery: (text) =>
+          searchAndFlyTo(styleManager.viewer, text, {
+            placeSearch: styleManager.placeSearch,
+            duration: 3,
+          }),
+        flyToPlace: ({ lat, lon }) =>
+          flyToLandmark(styleManager.viewer, lat, lon, {
+            range: NEAR_YOU_RANGE_M,
+            pitch: -45,
+            duration: 3,
+          }),
       });
     } catch (error) {
       // A thrown mission is a real defect worth seeing in a bug report; the
@@ -481,6 +609,25 @@ export function initFirstRunExperience({
     if (closing) return;
     if (outcome?.ok) {
       dismiss();
+      return;
+    }
+    if (outcome?.reason === 'place') {
+      if (status) {
+        status.dataset.sticky = 'true';
+        status.textContent =
+          'Could not find that place. Try a city, an address or coordinates.';
+      }
+      setBusy(false);
+      placeInput?.focus?.({ preventScroll: true });
+      return;
+    }
+    if (outcome?.reason === 'location') {
+      if (status) {
+        status.dataset.sticky = 'true';
+        status.textContent =
+          'Could not get your location. Allow location access for this site, or pick another view.';
+      }
+      setBusy(false);
       return;
     }
     const failed = outcome?.failedLayerIds?.length
@@ -493,6 +640,19 @@ export function initFirstRunExperience({
       status.textContent = `Could not open that mission${detail}. Retry or explore manually.`;
     }
     setBusy(false);
+  };
+
+  // The NEAR YOU tile honours whatever has been typed; Enter in the field is
+  // the same mission with that place, and an empty field means "where I am".
+  const onChoice = (event) => {
+    const choice = event.currentTarget?.dataset?.firstRunChoice;
+    return launch(choice, {
+      query: choice === 'near-you' ? placeInput?.value || '' : '',
+    });
+  };
+  const onPlaceSubmit = (event) => {
+    event.preventDefault();
+    return launch('near-you', { query: placeInput?.value || '' });
   };
 
   const onSuppressChange = (event) => {
@@ -522,6 +682,7 @@ export function initFirstRunExperience({
 
   for (const button of buttons) button.addEventListener('click', onChoice);
   suppressBox?.addEventListener('change', onSuppressChange);
+  placeForm?.addEventListener('submit', onPlaceSubmit);
   // Capture phase: the app binds its own global hotkeys (including bare letters
   // that cycle detection and styles), and the launcher owns the keyboard first.
   keyboard.activate();

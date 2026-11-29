@@ -12,10 +12,18 @@ export class LocationNavigation {
     navigation,
     readCockpit,
     operations,
+    onLocationFound = null,
   }) {
     Object.assign(
       this,
-      { viewer, placeSearch, services, navigation, readCockpit },
+      {
+        viewer,
+        placeSearch,
+        services,
+        navigation,
+        readCockpit,
+        onLocationFound,
+      },
       elements,
       operations,
     );
@@ -83,6 +91,13 @@ export class LocationNavigation {
       this._activeLocationSearchGeneration = change.generation;
     else if (change.type === 'found') {
       this._searchedLocationLabel = state.destination.label || state.query;
+      // A typed place is a request to see what is public THERE; the shell
+      // decides which feeds that means. Never lets a hook failure break search.
+      try {
+        this.onLocationFound?.(state.destination);
+      } catch (error) {
+        console.warn('[Search] Local feeds hook failed:', error);
+      }
       this._setActiveLocation(null);
       this._currentPoi = null;
       this._collapsePOIRow();

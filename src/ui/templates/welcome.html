@@ -14,6 +14,14 @@
          public → the data is real. Tile subcopy stays purely functional. -->
     <p id="first-run-description">It feels like a forbidden cockpit—then you realize the sources are public and the data is real.</p>
     <div class="first-run-choices">
+      <button type="button" data-first-run-choice="near-you">
+        <span class="material-symbols-outlined" aria-hidden="true">my_location</span>
+        <span><strong>NEAR YOU</strong><small>Public cameras and radio stations around you, or around any place you type below</small></span>
+        <span class="material-symbols-outlined first-run-arrow" aria-hidden="true">arrow_forward</span>
+      </button>
+      <form class="first-run-place" data-first-run-place-form>
+        <input type="text" data-first-run-place aria-label="Place to view: a city, address or coordinates" placeholder="Or type any city, address or coordinates, then press Enter" autocomplete="off" spellcheck="false" maxlength="120" />
+      </form>
       <button type="button" data-first-run-choice="contacts">
         <span class="material-symbols-outlined" aria-hidden="true">radar</span>
         <span><strong>LIVE CONTACTS</strong><small>Aircraft, vessels and nearby intelligence</small></span>

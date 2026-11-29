@@ -13,6 +13,7 @@ import {
   FIRST_RUN_STORAGE_KEY,
   environmentalLabel,
   exclusiveSurfaceActive,
+  locateVisitor,
   rememberFirstRunSessionDismissed,
   runFirstRunChoice,
   setFirstRunSuppressed,
@@ -401,14 +402,14 @@ function missionSpy({ contextOk = true, layerResult = () => true, globe = async 
   };
 }
 
-test('the menu is the four owner-ordered missions', () => {
+test('the menu is the five owner-ordered missions', () => {
   // INFRASTRUCTURE was removed after the owner playtested it: enabling all
   // three bundled layers at once put ~5,700 entities on a full-earth view and
   // tanked the frame rate. The layers stay reachable by hand and by voice; what
   // went is the one-click globe-scale dump. Restoring the tile needs the
   // globe-LOD declutter first.
   assert.deepEqual(Object.keys(FIRST_RUN_MISSIONS), [
-    'contacts', 'space-missions', 'environmental', 'explore',
+    'near-you', 'contacts', 'space-missions', 'environmental', 'explore',
   ]);
   assert.equal(FIRST_RUN_MISSIONS.infrastructure, undefined,
     'the infrastructure mission must be gone, not dormant');
@@ -556,7 +557,7 @@ test('markup, startup ordering and accessibility remain pinned', () => {
   const css = readStylesheet(new URL('../style.css', import.meta.url));
 
   assert.match(html, /id="first-run-launcher" role="dialog"[^>]*aria-labelledby="first-run-title"[^>]*hidden/);
-  assert.equal((html.match(/data-first-run-choice=/g) || []).length, 4);
+  assert.equal((html.match(/data-first-run-choice=/g) || []).length, 5);
   assert.match(html, /data-first-run-status[^>]*role="status"[^>]*aria-live="polite"/);
   assert.match(html, /<input type="checkbox" data-first-run-suppress \/>/);
   assert.match(html, /<strong data-first-run-environmental-title>/);
@@ -579,7 +580,7 @@ test('markup, startup ordering and accessibility remain pinned', () => {
 
   // Menu order is the owner's, read straight off the markup.
   const order = [...html.matchAll(/data-first-run-choice="([a-z-]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(order, ['contacts', 'space-missions', 'environmental', 'explore']);
+  assert.deepEqual(order, ['near-you', 'contacts', 'space-missions', 'environmental', 'explore']);
   assert.doesNotMatch(html, /data-first-run-choice="infrastructure"/,
     'the removed tile must leave no markup behind');
 
@@ -698,4 +699,128 @@ test('every layer a mission drives is already in the shipped set_layer_visibilit
   for (const layerId of missionLayerIds) {
     assert.ok(allowedLayers.includes(layerId), `${layerId} must already be an allowed enum value`);
   }
+});
+
+test('NEAR YOU flies to the visitor and enables cameras and radio', async () => {
+  const calls = [];
+  const outcome = await runFirstRunChoice('near-you', {
+    locate: async () => ({ lat: 29.7858, lon: -95.8244 }),
+    flyToPlace: (place) => calls.push(['fly', place]),
+    setLayerEnabled: async (id) => calls.push(['layer', id]),
+    setContextMode: async () => ({ ok: true }),
+    flyToGlobe: () => calls.push(['globe']),
+  });
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(calls.filter((c) => c[0] === 'fly'), [
+    ['fly', { lat: 29.7858, lon: -95.8244 }],
+  ]);
+  assert.deepEqual(
+    calls.filter((c) => c[0] === 'layer').map((c) => c[1]).sort(),
+    ['cctv', 'radio'],
+  );
+  assert.equal(calls.some((c) => c[0] === 'globe'), false);
+});
+
+test('NEAR YOU without a location fix changes nothing and says why', async () => {
+  const calls = [];
+  const outcome = await runFirstRunChoice('near-you', {
+    locate: async () => null,
+    flyToPlace: () => calls.push('fly'),
+    setLayerEnabled: async () => calls.push('layer'),
+  });
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.reason, 'location');
+  assert.deepEqual(calls, []);
+});
+
+test('NEAR YOU reports a refused layer by name; a dead flight never fails it', async () => {
+  const outcome = await runFirstRunChoice('near-you', {
+    locate: async () => ({ lat: 1, lon: 2 }),
+    flyToPlace: () => Promise.reject(new Error('flight down')),
+    setLayerEnabled: async (id) => id !== 'radio',
+  });
+  assert.equal(outcome.ok, false);
+  assert.deepEqual(outcome.failedLayerIds, ['radio']);
+});
+
+test('locateVisitor resolves a clean position and never throws', async () => {
+  const ok = (coords) => ({
+    geolocation: { getCurrentPosition: (resolve) => resolve({ coords }) },
+  });
+  assert.deepEqual(
+    await locateVisitor(ok({ latitude: 40.7, longitude: -74 })),
+    { lat: 40.7, lon: -74 },
+  );
+  assert.equal(await locateVisitor(ok({ latitude: 999, longitude: 0 })), null);
+  assert.equal(
+    await locateVisitor({
+      geolocation: { getCurrentPosition: (_ok, fail) => fail({ code: 1 }) },
+    }),
+    null,
+  );
+  assert.equal(
+    await locateVisitor({
+      geolocation: {
+        getCurrentPosition: () => {
+          throw new Error('blocked');
+        },
+      },
+    }),
+    null,
+  );
+  assert.equal(await locateVisitor({}), null);
+  assert.equal(await locateVisitor(null), null);
+});
+
+
+test('NEAR YOU with a typed place geocodes it instead of using the device position', async () => {
+  const calls = [];
+  const outcome = await runFirstRunChoice('near-you', {
+    placeQuery: '  Katy, TX ',
+    flyToQuery: async (q) => {
+      calls.push(['query', q]);
+      return { label: 'Katy, Texas' };
+    },
+    locate: async () => {
+      calls.push(['locate']);
+      return { lat: 1, lon: 2 };
+    },
+    flyToPlace: () => calls.push(['place']),
+    setLayerEnabled: async (id) => calls.push(['layer', id]),
+  });
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(calls.filter((c) => c[0] === 'query'), [['query', 'Katy, TX']]);
+  assert.equal(calls.some((c) => c[0] === 'locate' || c[0] === 'place'), false);
+  assert.deepEqual(
+    calls.filter((c) => c[0] === 'layer').map((c) => c[1]).sort(),
+    ['cctv', 'radio'],
+  );
+});
+
+test('a typed place that cannot be found enables nothing and never falls back to GPS', async () => {
+  const calls = [];
+  const outcome = await runFirstRunChoice('near-you', {
+    placeQuery: 'zzzz nowhere',
+    flyToQuery: async () => null,
+    locate: async () => {
+      calls.push('locate');
+      return { lat: 1, lon: 2 };
+    },
+    setLayerEnabled: async () => calls.push('layer'),
+  });
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.reason, 'place');
+  assert.deepEqual(calls, []);
+});
+
+test('a throwing geocoder reads as not found, not as a crash', async () => {
+  const outcome = await runFirstRunChoice('near-you', {
+    placeQuery: 'Houston',
+    flyToQuery: async () => {
+      throw new Error('network');
+    },
+    setLayerEnabled: async () => true,
+  });
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.reason, 'place');
 });
