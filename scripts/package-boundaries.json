@@ -155,6 +155,7 @@
       "server/providers/cctv.js",
       "server/providers/cctv/cap.js",
       "server/providers/cctv/groundHeights.js",
+      "server/providers/cctv/hls.js",
       "server/providers/cctv/catalog.js",
       "server/providers/cctv/constants.js",
       "server/providers/cctv/media.js",
@@ -1035,7 +1036,7 @@
       "src/data/inputOwnership.js",
       "src/layers/cctv/sourcePolicy.js"
     ],
-    "external": ["cesium"]
+    "external": ["cesium", "hls.js"]
   },
   "alpr-cameras": {
     "exports": ["./layers/alpr"],
@@ -1237,6 +1238,7 @@
       "src/app/layers/submarineCables.js",
       "src/app/layers/traffic.js",
       "src/app/operations.js",
+      "src/app/performanceMode.js",
       "src/app/scene.js",
       "src/sources/sourceSlot.js",
       "src/app/sources.js",
@@ -1815,6 +1817,7 @@
       "@mapbox/vector-tile",
       "cesium",
       "egm96-universal",
+      "hls.js",
       "mgrs",
       "pbf",
       "satellite.js"
@@ -2208,6 +2211,7 @@
     "external": [
       "cesium",
       "egm96-universal",
+      "hls.js",
       "satellite.js",
       "@mapbox/vector-tile",
       "pbf",

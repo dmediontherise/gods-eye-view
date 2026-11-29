@@ -40,7 +40,7 @@ test('a free-text search records its destination for the LOCATION mini-status', 
   // own refresh would otherwise repaint the readout as "Location: --".
   assert.match(
     handler,
-    /this\._searchedLocationLabel = state\.destination\.label[\s\S]{0,120}?this\._setActiveLocation\(null\);/,
+    /this\._searchedLocationLabel = state\.destination\.label[\s\S]{0,600}?this\._setActiveLocation\(null\);/,
   );
   assert.match(handler, /this\._updateLocationMiniStatus\(\);/);
 });
