@@ -170,6 +170,30 @@ export const DATA_CREDITS = [
       '<a href="https://data.calgary.ca/stories/s/Open-Calgary-Terms-of-Use/u45n-7awa" target="_blank" rel="noopener">Open Government Licence – City of Calgary</a>',
   },
   {
+    key: 'nyc-cctv',
+    html:
+      'Traffic cameras (New York): ' +
+      '<a href="https://webcams.nyctmc.org/" target="_blank" rel="noopener">NYC DOT Traffic Management Center</a>',
+  },
+  {
+    key: 'michigan-cctv',
+    html:
+      'Traffic cameras (Michigan): ' +
+      '<a href="https://mdotjboss.state.mi.us/MiDrive/" target="_blank" rel="noopener">MDOT MiDrive</a>',
+  },
+  {
+    key: 'maryland-cctv',
+    html:
+      'Traffic cameras (Maryland): ' +
+      '<a href="https://chart.maryland.gov/" target="_blank" rel="noopener">Maryland CHART (MDOT SHA)</a>',
+  },
+  {
+    key: 'delaware-cctv',
+    html:
+      'Traffic cameras (Delaware): ' +
+      '<a href="https://deldot.gov/" target="_blank" rel="noopener">DelDOT</a>',
+  },
+  {
     key: 'gbfs',
     html: 'Bikeshare availability: GBFS operator feeds (e.g. Austin BCycle)',
   },

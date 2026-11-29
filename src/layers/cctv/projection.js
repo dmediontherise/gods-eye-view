@@ -219,11 +219,31 @@ export function createProjection({
       video.playsInline = true;
       video.crossOrigin = 'anonymous';
       video.preload = 'auto';
-      video.src = parts.frames.mediaUrlFor(record.camera);
+      const mediaUrl = parts.frames.mediaUrlFor(record.camera);
       video.addEventListener('canplay', () => {
         video.play().catch(() => {});
       });
       runtime.video = video;
+      if (feedType === 'hls') {
+        // Only Safari plays HLS natively; everywhere else hls.js feeds the
+        // element through Media Source Extensions. Loaded on demand so the
+        // player stays out of the main bundle.
+        if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.src = mediaUrl;
+        } else {
+          import('hls.js')
+            .then(({ default: Hls }) => {
+              if (runtime.destroyed || !Hls.isSupported()) return;
+              const hls = new Hls({ lowLatencyMode: false });
+              runtime.hls = hls;
+              hls.loadSource(mediaUrl);
+              hls.attachMedia(video);
+            })
+            .catch(() => {});
+        }
+      } else {
+        video.src = mediaUrl;
+      }
     } else {
       const img = new Image();
       img.decoding = 'async';
@@ -288,6 +308,11 @@ export function createProjection({
 
   function destroyProjectionRuntime(runtime) {
     if (!runtime) return;
+    runtime.destroyed = true;
+    if (runtime.hls) {
+      runtime.hls.destroy();
+      runtime.hls = null;
+    }
     if (runtime.video) {
       runtime.video.pause();
       runtime.video.removeAttribute('src');
