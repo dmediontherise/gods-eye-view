@@ -74,6 +74,14 @@ export const KEY_SETUP_KEYS = Object.freeze([
     tier: 'free',
   }),
   Object.freeze({
+    id: 'nysdot511',
+    title: 'NYSDOT 511NY',
+    unlocks: 'Live NY 511 traffic disruptions',
+    getUrl: 'https://511ny.org/developers',
+    envVars: Object.freeze(['NYSDOT_511_USERNAME', 'NYSDOT_511_PASSWORD']),
+    tier: 'free',
+  }),
+  Object.freeze({
     id: 'tomtom',
     title: 'TOMTOM',
     unlocks: 'Real live traffic (keyless runs a simulation)',

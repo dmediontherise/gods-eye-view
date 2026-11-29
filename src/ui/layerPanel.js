@@ -41,7 +41,7 @@ const PANEL_GROUPS = [
   },
   {
     label: 'Events',
-    ids: ['rocket-launches', 'earthquakes', 'local-firms'],
+    ids: ['rocket-launches', 'earthquakes', 'local-firms', 'nysdot511'],
   },
   {
     label: 'Utilities',
@@ -61,6 +61,7 @@ const PANEL_LABELS = {
   'alpr-cameras': 'Mapped ALPR Cameras',
   'local-datacenters': 'Data Centers',
   'local-firms': 'Active Fires',
+  nysdot511: 'NY 511 Disruptions',
 };
 
 function panelLabel(layer) {

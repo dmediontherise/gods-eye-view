@@ -56,6 +56,7 @@ How to read this:
 | **Radio Browser**                                                     | Geolocated internet-radio station directory and station-level tags                                                                  | Public-domain directory data under PDDL 1.0; individual broadcaster stream terms apply                                                                                                                                                                                                                                                                | "Radio Browser" plus a link to the selected broadcaster                                                                                     |
 | **Re:Earth Terrain** (Mapterhorn)                                     | Terrain (keyless globe stacks — OSM etc. — + `/api/terrain/heights` ellipsoidal-height lookups)                                     | Terrain mesh: CC BY 4.0; geoid: EGM2008 (NGA, public domain)                                                                                                                                                                                                                                                                                          | "Terrain (keyless globe stacks): Re:Earth Terrain / Mapterhorn (CC BY 4.0) / EGM2008 (NGA)"                                                 |
 | **OSRM on the FOSSGIS routing servers** (`routing.openstreetmap.de`) | Street-following routes for the Directions layer and voice route annotations, via `/api/route` | [FOSSGIS routing usage policy](https://routing.openstreetmap.de/about.html): "Display the required attribution and display a link to 'fix the map'", "Use a valid user agent and, if applicable, a correct referrer", "One request per second max", "No scraping, no heavy usage". The full policy is the German [FOSSGIS Nutzungsbedingungen](https://www.fossgis.de/arbeitsgruppen/osm-server/nutzungsbedingungen/); FOSSGIS also states that the server may be embedded in your own pages but "eine gewerbliche Nutzung ist nur mit Einschränkungen erlaubt" (commercial use only with restrictions). Route data derives from OpenStreetMap (ODbL 1.0) | "Routing: OSRM on the FOSSGIS servers" + "© OpenStreetMap contributors" + a "fix the map" link — shown in the Data attribution popover |
+| **511NY / NYSDOT** (`nysdot.carsprogram.org`) | NY 511 Disruptions layer (active incidents and closures) | Terms from the 511NY developer agreement at https://511ny.org/developers | "511NY / New York State Department of Transportation" |
 
 ### Notes on the live sources
 
@@ -150,6 +151,20 @@ Suomi-NPP) clamped to the trailing 24 h, cached 30 min to respect the shared MAP
 transaction quota. Requires a free `FIRMS_MAP_KEY`
 (https://firms.modaps.eosdis.nasa.gov/api/map_key/); the layer is empty without it.
 The former bundled 2026-05-25 snapshot was removed 2026-07-16.
+
+### 511NY (NYSDOT) events
+
+NY 511 Disruptions is **fetched live at runtime** from the 511NY / New York State
+Department of Transportation `nysdot.carsprogram.org` CARS events API. The
+server-side `/api/nysdot511` proxy uses HTTP Basic auth, filters to active
+incidents, closures, and events whose lane status is a closure (omitting planned
+or future construction and construction without a lane closure), refreshes at
+most once per 5 minutes (including after failures), keeps a disk cache, and
+serves the cached snapshot marked stale when a refresh fails. Credentials
+(`NYSDOT_511_USERNAME` and `NYSDOT_511_PASSWORD`, registered at
+https://511ny.org/developers) are server-side only and never reach the browser;
+without them, the layer shows `KEY REQUIRED`. Terms come from the 511NY
+developer agreement at https://511ny.org/developers.
 
 ### Natural Earth physical regions (`natural_earth/`)
 

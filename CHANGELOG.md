@@ -1,5 +1,9 @@
 # Changelog
 
+- Add the NY 511 Disruptions layer (off by default) backed by a server-side
+  `/api/nysdot511` HTTP Basic-auth proxy with 5-minute refresh and disk-cached
+  stale fallback.
+
 - Distinguish PARTIAL vessel snapshots from STALE data in the layer panel, with
   accepted-record counts and unchanged retention, freshness and outage safeguards.
 

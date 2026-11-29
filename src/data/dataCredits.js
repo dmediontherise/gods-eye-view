@@ -67,6 +67,12 @@ export const DATA_CREDITS = [
     html: 'Earthquakes: Data courtesy of the U.S. Geological Survey',
   },
   {
+    key: 'nysdot511',
+    html:
+      'NY 511 Disruptions: ' +
+      '<a href="https://511ny.org" target="_blank" rel="noopener">511NY / New York State Department of Transportation</a>',
+  },
+  {
     key: 'overpass',
     html:
       'Road geometry (traffic): ' +
