@@ -630,27 +630,34 @@ test('backoff while a stale cache exists makes one upstream request across three
   assert.equal(fetchCalls, 1);
 });
 
-test('M4: Link rel="next" with plain http on same host is not followed', async (t) => {
+test('M4: Link rel="next" with plain http on the upstream host is upgraded to https and followed', async (t) => {
   isolate(t, { NYSDOT_511_USERNAME: 'u', NYSDOT_511_PASSWORD: 'p' });
   const seenUrls = [];
   t.mock.method(globalThis, 'fetch', async (url) => {
     seenUrls.push(url);
-    return new Response(JSON.stringify([rawEvent({ 'event-id': 'M4-1' })]), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json',
-        Link: '<http://nysdot.carsprogram.org/carsapi_v1/api/events?limit=500&offset=500>; rel="next"',
+    const link =
+      seenUrls.length === 1
+        ? '<http://nysdot.carsprogram.org/carsapi_v1/api/events?limit=500&offset=500>; rel="next"'
+        : '<http://evil.example/carsapi_v1/api/events?limit=500&offset=1000>; rel="next"';
+    return new Response(
+      JSON.stringify([rawEvent({ 'event-id': `M4-${seenUrls.length}` })]),
+      {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', Link: link },
       },
-    });
+    );
   });
 
   const request = install(nysdot511Proxy());
   const res = await request('/');
   assert.equal(res.status, 200);
-  assert.equal(seenUrls.length, 1);
-  assert.equal(
-    seenUrls.some((u) => u.startsWith('http://')),
-    false,
+  assert.deepEqual(seenUrls, [
+    'https://nysdot.carsprogram.org/carsapi_v1/api/events?limit=500&offset=0',
+    'https://nysdot.carsprogram.org/carsapi_v1/api/events?limit=500&offset=500',
+  ]);
+  assert.deepEqual(
+    json(res).events.map((e) => e.id),
+    ['M4-1', 'M4-2'],
   );
 });
 
@@ -998,5 +1005,133 @@ test('Closure case: isActiveDisruption matches laneImpact closure case-insensiti
   assert.equal(
     isActiveDisruption({ ...base, laneImpact: 'Lane Closure' }, now),
     true,
+  );
+});
+
+// Shape observed on the live feed on 2026-11-29: `details` is an array, the
+// locations sit inside `details[0]`, times are `{ time: <epoch ms> }` objects,
+// categories are lowercase and lanes report `total-affected`.
+function liveShapeEvent(overrides = {}) {
+  const now = Date.now();
+  return {
+    'event-id': 'NYSDOT-1',
+    headline: { category: 'closure', code: 'closed' },
+    description: 'I-87 northbound: road closed.',
+    priority: 2,
+    'update-time': { time: now - 20_000, timeZoneId: 'America/New_York' },
+    details: [
+      {
+        'start-time': { time: now - 60_000, timeZoneId: 'America/New_York' },
+        'end-time': { time: now + 600_000, timeZoneId: 'America/New_York' },
+        'update-time': { time: now - 30_000, timeZoneId: 'America/New_York' },
+        lanes: [
+          {
+            'lanes-impact-type': 'CLOSED',
+            'total-affected': 2,
+            'total-original': 2,
+          },
+        ],
+        locations: [
+          {
+            'route-designator': 'I-87',
+            'link-direction': 'NORTHBOUND',
+            'primary-location': {
+              'geo-location': {
+                'location-type': 'GeoLocation',
+                latitude: 42.949623,
+                longitude: -78.78259,
+              },
+            },
+          },
+        ],
+      },
+    ],
+    geometry: { type: 'Point', coordinates: [-78.78259, 42.949623] },
+    counties: ['Erie'],
+    ...overrides,
+  };
+}
+
+test('Live shape: normalizeNysdotEvent reads details[0] locations, lanes and {time} objects', () => {
+  const raw = liveShapeEvent();
+  const detail = raw.details[0];
+  assert.deepEqual(normalizeNysdotEvent(raw), {
+    id: 'NYSDOT-1',
+    category: 'Closure',
+    code: 'closed',
+    priority: 2,
+    description: 'I-87 northbound: road closed.',
+    lat: 42.949623,
+    lon: -78.78259,
+    road: 'I-87',
+    direction: 'NORTHBOUND',
+    lanesAffected: 2,
+    laneImpact: 'CLOSED',
+    counties: ['Erie'],
+    startTime: detail['start-time'].time,
+    endTime: detail['end-time'].time,
+    updateTime: detail['update-time'].time,
+  });
+});
+
+test('Live shape: normalizeNysdotEvent falls back to the GeoJSON point when the location has no coordinates', () => {
+  const raw = liveShapeEvent();
+  delete raw.details[0].locations[0]['primary-location'];
+  const normalized = normalizeNysdotEvent(raw);
+  assert.equal(normalized.lat, 42.949623);
+  assert.equal(normalized.lon, -78.78259);
+
+  delete raw.geometry;
+  assert.equal(normalizeNysdotEvent(raw), null);
+});
+
+test('Live shape: lowercase incident and closure categories count as disruptions', () => {
+  const now = 1_800_000_000_000;
+  const base = { startTime: now - 1, endTime: null, laneImpact: null };
+  assert.equal(
+    isActiveDisruption({ ...base, category: 'incident' }, now),
+    true,
+  );
+  assert.equal(isActiveDisruption({ ...base, category: 'closure' }, now), true);
+  assert.equal(
+    isActiveDisruption({ ...base, category: 'roadwork' }, now),
+    false,
+  );
+});
+
+test('Live shape: GET /api/nysdot511 serves active live-shape events and drops ended and non-disruption ones', async (t) => {
+  isolate(t, { NYSDOT_511_USERNAME: 'u', NYSDOT_511_PASSWORD: 'p' });
+  const now = Date.now();
+  const ended = liveShapeEvent({ 'event-id': 'ENDED' });
+  ended.details[0]['end-time'] = { time: now - 1_000 };
+  const conditions = liveShapeEvent({
+    'event-id': 'COND',
+    headline: { category: 'nysdot-road-conditions', code: 'wet' },
+  });
+  delete conditions.details[0].lanes;
+  const roadworkClosed = liveShapeEvent({
+    'event-id': 'RW',
+    headline: { category: 'roadwork', code: 'lane-closed' },
+  });
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json([
+      liveShapeEvent({
+        'event-id': 'INC',
+        headline: { category: 'incident', code: 'crash' },
+      }),
+      ended,
+      conditions,
+      roadworkClosed,
+    ]),
+  );
+
+  const res = await install(nysdot511Proxy())('/');
+  assert.equal(res.status, 200);
+  assert.deepEqual(
+    json(res).events.map((e) => [e.id, e.category]),
+    [
+      ['INC', 'Incident'],
+      ['RW', 'Roadwork'],
+    ],
   );
 });

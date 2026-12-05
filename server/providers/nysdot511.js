@@ -13,6 +13,10 @@ const TTL_MS = 5 * 60_000;
 
 function parseTimeMs(value) {
   if (value == null || value === '') return null;
+  if (typeof value === 'object' && !Array.isArray(value)) {
+    // The live feed wraps times as { time: <epoch ms>, timeZoneId, ... }.
+    return 'time' in value ? parseTimeMs(value.time) : null;
+  }
   if (typeof value === 'number') {
     return Number.isFinite(value) ? value : null;
   }
@@ -48,6 +52,26 @@ function stringOrNull(value) {
   return str.length > 0 ? str : null;
 }
 
+function firstOf(value) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function canonicalCategory(value) {
+  const str = stringOrNull(value);
+  if (str === null) return null;
+  return str.charAt(0).toUpperCase() + str.slice(1).toLowerCase();
+}
+
+function pointCoordinates(geometry) {
+  if (geometry?.type !== 'Point' || !Array.isArray(geometry.coordinates)) {
+    return { lat: null, lon: null };
+  }
+  return {
+    lon: finiteNumberOrNull(geometry.coordinates[0]),
+    lat: finiteNumberOrNull(geometry.coordinates[1]),
+  };
+}
+
 function extractEventsArray(body) {
   if (Array.isArray(body)) return body;
   if (body && typeof body === 'object') {
@@ -77,17 +101,21 @@ function parseNextLink(linkHeader) {
 export function normalizeNysdotEvent(raw) {
   if (!raw || typeof raw !== 'object') return null;
 
-  const location = Array.isArray(raw.locations)
-    ? raw.locations[0]
-    : raw.locations;
+  // Documented shape: `details` object, top-level `locations`. Live shape:
+  // `details` array whose first entry holds the locations.
+  const firstDetail = firstOf(raw.details);
+  const details =
+    firstDetail && typeof firstDetail === 'object' ? firstDetail : {};
+  const location = firstOf(details.locations ?? raw.locations);
   const geo = location?.['primary-location']?.['geo-location'];
-  const lat = finiteNumberOrNull(geo?.latitude);
-  const lon = finiteNumberOrNull(geo?.longitude);
+  let lat = finiteNumberOrNull(geo?.latitude);
+  let lon = finiteNumberOrNull(geo?.longitude);
+  if (lat === null || lon === null) {
+    ({ lat, lon } = pointCoordinates(raw.geometry));
+  }
   if (lat === null || lon === null) return null;
 
-  const details =
-    raw.details && typeof raw.details === 'object' ? raw.details : {};
-  const lanes = Array.isArray(details.lanes) ? details.lanes[0] : details.lanes;
+  const lanes = firstOf(details.lanes);
 
   const counties = Array.isArray(raw.counties)
     ? raw.counties.map((c) => String(c))
@@ -97,7 +125,7 @@ export function normalizeNysdotEvent(raw) {
 
   return {
     id: raw['event-id'] != null ? String(raw['event-id']) : null,
-    category: stringOrNull(raw.headline?.category),
+    category: canonicalCategory(raw.headline?.category),
     code: stringOrNull(raw.headline?.code),
     priority: finiteNumberOrNull(raw.priority),
     description: stringOrNull(raw.description),
@@ -105,12 +133,14 @@ export function normalizeNysdotEvent(raw) {
     lon,
     road: stringOrNull(location?.['route-designator']),
     direction: stringOrNull(location?.['link-direction']),
-    lanesAffected: finiteNumberOrNull(lanes?.['lanes-affected']),
+    lanesAffected: finiteNumberOrNull(
+      lanes?.['lanes-affected'] ?? lanes?.['total-affected'],
+    ),
     laneImpact: stringOrNull(lanes?.['lanes-impact-type']),
     counties,
     startTime: parseTimeMs(details['start-time']),
     endTime: parseTimeMs(details['end-time']),
-    updateTime: parseTimeMs(details['update-time']),
+    updateTime: parseTimeMs(details['update-time'] ?? raw['update-time']),
   };
 }
 
@@ -124,7 +154,8 @@ export function isActiveDisruption(event, now = Date.now()) {
   if (event.startTime == null || event.startTime > now) return false;
   if (event.endTime != null && event.endTime <= now) return false;
 
-  if (event.category === 'Incident' || event.category === 'Closure') {
+  const category = String(event.category ?? '').toLowerCase();
+  if (category === 'incident' || category === 'closure') {
     return true;
   }
   if (event.laneImpact && /clos/i.test(String(event.laneImpact))) {
@@ -238,12 +269,11 @@ export function nysdot511Proxy() {
       } catch {
         break;
       }
-      if (
-        parsedNext.protocol !== 'https:' ||
-        parsedNext.host !== UPSTREAM_HOST
-      ) {
-        break;
-      }
+      if (parsedNext.host !== UPSTREAM_HOST) break;
+      // The live feed advertises its next page over plain http; credentials
+      // only ever travel over https, so upgrade same-host links.
+      if (parsedNext.protocol === 'http:') parsedNext.protocol = 'https:';
+      if (parsedNext.protocol !== 'https:') break;
       if (page + 1 >= MAX_PAGES) {
         truncated = true;
         console.warn(
