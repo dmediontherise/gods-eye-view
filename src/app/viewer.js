@@ -1,9 +1,15 @@
 import * as Cesium from 'cesium';
 
 /** Create the standard globe viewer in caller-owned, visible containers. */
-export function createApplicationViewer({ container, creditContainer }) {
+export function createApplicationViewer({
+  container,
+  creditContainer,
+  renderSettings = {},
+}) {
   if (!container || !creditContainer)
     throw new TypeError('Viewer and credit containers are required');
+  const msaaSamples = renderSettings.msaaSamples ?? 4;
+  const preserveDrawingBuffer = renderSettings.preserveDrawingBuffer ?? true;
   const viewer = new Cesium.Viewer(container, {
     timeline: false,
     animation: false,
@@ -18,11 +24,12 @@ export function createApplicationViewer({ container, creditContainer }) {
     infoBox: false,
     baseLayer: false,
     creditContainer,
-    msaaSamples: 4,
-    contextOptions: { webgl: { preserveDrawingBuffer: true } },
+    msaaSamples,
+    contextOptions: { webgl: { preserveDrawingBuffer } },
   });
   try {
     viewer.targetFrameRate = 60;
+    viewer.scene.debugShowFramesPerSecond = Boolean(renderSettings.showFps);
     viewer.scene.globe.show = false;
     viewer.scene.skyAtmosphere.show = true;
     viewer.scene.skyAtmosphere.atmosphereLightIntensity = 18;

@@ -2,7 +2,7 @@
   "name": "gods-eye-view",
   "private": true,
   "version": "0.1.1",
-  "description": "A real-time intelligence console for planet Earth \u2014 photorealistic 3D globe, live aircraft/ships/satellites/earthquakes/CCTV, and hands-free voice control. Runs in a browser.",
+  "description": "A real-time intelligence console for planet Earth — photorealistic 3D globe, live aircraft/ships/satellites/earthquakes/CCTV, and hands-free voice control. Runs in a browser.",
   "type": "module",
   "license": "MIT",
   "author": "Bilawal Sidhu",
@@ -50,6 +50,7 @@
     "@mapbox/vector-tile": "^3.0.0",
     "cesium": "^1.124.0",
     "egm96-universal": "^1.1.1",
+    "hls.js": "1.5.20",
     "mgrs": "^2.1.0",
     "pbf": "^5.1.2",
     "satellite.js": "^6.0.2"
@@ -93,6 +94,9 @@
     "./sources/traffic": "./src/data/tomtomTiles.js",
     "./server/providers/firms": {
       "node": "./server/providers/firms.js"
+    },
+    "./server/providers/nysdot511": {
+      "node": "./server/providers/nysdot511.js"
     },
     "./server/providers/gbfs": {
       "node": "./server/providers/gbfs.js"
@@ -152,6 +156,7 @@
     "./layers/earthquakes": "./src/layers/earthquakes/index.js",
     "./sources/firms-csv": "./src/data/firmsCsv.js",
     "./layers/firms": "./src/layers/firms/index.js",
+    "./layers/nysdot511": "./src/layers/nysdot511/index.js",
     "./layers/satellites": "./src/layers/satellites/index.js",
     "./layers/launches": "./src/layers/launches/index.js",
     "./layers/installations": "./src/layers/installations/index.js",
@@ -222,6 +227,7 @@
     "./layers/cctv/source": "./src/layers/cctv/source.js",
     "./layers/earthquakes/source": "./src/layers/earthquakes/source.js",
     "./layers/firms/source": "./src/layers/firms/source.js",
+    "./layers/nysdot511/source": "./src/layers/nysdot511/source.js",
     "./layers/installations/source": "./src/layers/installations/source.js",
     "./layers/launches/source": "./src/layers/launches/source.js",
     "./layers/radio/source": "./src/layers/radio/source.js",

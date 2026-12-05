@@ -132,6 +132,16 @@
     "modules": ["server/providers/firms.js", "src/data/firmsCsv.js"],
     "external": []
   },
+  "nysdot511-provider": {
+    "runtime": "node",
+    "exports": ["./server/providers/nysdot511"],
+    "modules": [
+      "server/providers/nysdot511.js",
+      "server/providers/common/http.js",
+      "src/sources/httpBody.js"
+    ],
+    "external": []
+  },
   "gbfs-provider": {
     "runtime": "node",
     "exports": ["./server/providers/gbfs"],
@@ -155,6 +165,7 @@
       "server/providers/cctv.js",
       "server/providers/cctv/cap.js",
       "server/providers/cctv/groundHeights.js",
+      "server/providers/cctv/hls.js",
       "server/providers/cctv/catalog.js",
       "server/providers/cctv/constants.js",
       "server/providers/cctv/media.js",
@@ -828,6 +839,17 @@
     ],
     "external": ["cesium"]
   },
+  "nysdot511-layer": {
+    "exports": ["./layers/nysdot511"],
+    "modules": [
+      "src/layers/nysdot511/index.js",
+      "src/layers/nysdot511/model.js",
+      "src/layers/nysdot511/source.js",
+      "src/data/pickRegistry.js",
+      "src/data/inputOwnership.js"
+    ],
+    "external": ["cesium"]
+  },
   "fire-layer": {
     "exports": ["./layers/firms"],
     "modules": [
@@ -1035,7 +1057,7 @@
       "src/data/inputOwnership.js",
       "src/layers/cctv/sourcePolicy.js"
     ],
-    "external": ["cesium"]
+    "external": ["cesium", "hls.js"]
   },
   "alpr-cameras": {
     "exports": ["./layers/alpr"],
@@ -1225,6 +1247,7 @@
       "src/app/layers/bikeshare.js",
       "src/app/layers/cctv.js",
       "src/app/layers/earthquakes.js",
+      "src/app/layers/nysdot511.js",
       "src/app/layers/firms.js",
       "src/app/layers/flights.js",
       "src/app/layers/militaryAwareness.js",
@@ -1237,6 +1260,7 @@
       "src/app/layers/submarineCables.js",
       "src/app/layers/traffic.js",
       "src/app/operations.js",
+      "src/app/performanceMode.js",
       "src/app/scene.js",
       "src/sources/sourceSlot.js",
       "src/app/sources.js",
@@ -1422,6 +1446,9 @@
       "src/layers/earthquakes/index.js",
       "src/layers/earthquakes/model.js",
       "src/layers/earthquakes/source.js",
+      "src/layers/nysdot511/index.js",
+      "src/layers/nysdot511/model.js",
+      "src/layers/nysdot511/source.js",
       "src/layers/firms/anchors.js",
       "src/layers/firms/cards.js",
       "src/layers/firms/index.js",
@@ -1815,6 +1842,7 @@
       "@mapbox/vector-tile",
       "cesium",
       "egm96-universal",
+      "hls.js",
       "mgrs",
       "pbf",
       "satellite.js"
@@ -1843,6 +1871,7 @@
       "src/app/layers/bikeshare.js",
       "src/app/layers/cctv.js",
       "src/app/layers/earthquakes.js",
+      "src/app/layers/nysdot511.js",
       "src/app/layers/firms.js",
       "src/app/layers/flights.js",
       "src/app/layers/militaryAwareness.js",
@@ -1984,6 +2013,9 @@
       "src/layers/earthquakes/index.js",
       "src/layers/earthquakes/model.js",
       "src/layers/earthquakes/source.js",
+      "src/layers/nysdot511/index.js",
+      "src/layers/nysdot511/model.js",
+      "src/layers/nysdot511/source.js",
       "src/layers/firms/anchors.js",
       "src/layers/firms/cards.js",
       "src/layers/firms/index.js",
@@ -2208,6 +2240,7 @@
     "external": [
       "cesium",
       "egm96-universal",
+      "hls.js",
       "satellite.js",
       "@mapbox/vector-tile",
       "pbf",
@@ -2452,6 +2485,11 @@
       "src/layers/earthquakes/records.js",
       "src/layers/earthquakes/source.js"
     ],
+    "external": []
+  },
+  "nysdot511-source": {
+    "exports": ["./layers/nysdot511/source"],
+    "modules": ["src/layers/nysdot511/source.js"],
     "external": []
   },
   "firms-source": {

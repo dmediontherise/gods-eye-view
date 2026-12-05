@@ -269,6 +269,7 @@ export class StyleManager extends ShellFacade {
     this._locationNavigation = new LocationNavigation({
       viewer,
       placeSearch,
+      onLocationFound: () => this._enableLocalFeeds(),
       navigation: this._navigation,
       readCockpit: () => this.cockpitView,
       services: {
@@ -918,6 +919,25 @@ export class StyleManager extends ShellFacade {
         setSplitFlapText,
       },
     });
+  }
+
+  /**
+   * After a successful place search, turn on the feeds that answer "what is
+   * public here": cameras and radio. Plain enables at origin 'user' — the same
+   * write a layer-row click makes — and deliberately NOT the CCTV toggle path,
+   * whose auto-focus would grab the camera mid-flight. Both layers rank by what
+   * is in view, so the nearest cameras and stations lead on arrival. A layer
+   * that is missing or refuses is skipped; search itself never fails over this.
+   */
+  _enableLocalFeeds() {
+    const manager = this._dataManager;
+    if (this._disposed || !manager) return;
+    for (const layerId of ['cctv', 'radio']) {
+      if (!manager.layers?.has(layerId) || manager.isEnabled(layerId)) continue;
+      Promise.resolve(
+        manager.setEnabled(layerId, true, { origin: 'user' }),
+      ).catch(() => {});
+    }
   }
 
   /**

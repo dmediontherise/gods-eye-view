@@ -216,7 +216,7 @@ export function watchDownstreamClose(res) {
 }
 
 /** Read a snapshot incrementally, retaining at most maxBytes of owned chunks. */
-async function readCappedResponseBytes(upstream, maxBytes) {
+export async function readCappedResponseBytes(upstream, maxBytes) {
   const declared = Number(upstream.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) {
     try {

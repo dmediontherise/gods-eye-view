@@ -17,6 +17,10 @@ import {
   loadWarendorfSourcesFromCatalog,
   loadNswSourcesFromOpenData,
   loadCalgarySourcesFromOpenData,
+  loadNycSourcesFromCatalog,
+  loadMichiganSourcesFromMiDrive,
+  loadMarylandSourcesFromChart,
+  loadDelawareSourcesFromDeldot,
 } from './sources.js';
 
 /** Env kill switch: unset or anything but "0" means enabled. */
@@ -85,6 +89,26 @@ const LIVE_PACKS = [
     name: 'calgary',
     enabled: () => envEnabled('CCTV_CALGARY_ENABLED'),
     load: loadCalgarySourcesFromOpenData,
+  },
+  {
+    name: 'nyc',
+    enabled: () => envEnabled('CCTV_NYC_ENABLED'),
+    load: loadNycSourcesFromCatalog,
+  },
+  {
+    name: 'michigan',
+    enabled: () => envEnabled('CCTV_MICHIGAN_ENABLED'),
+    load: loadMichiganSourcesFromMiDrive,
+  },
+  {
+    name: 'maryland',
+    enabled: () => envEnabled('CCTV_MARYLAND_ENABLED'),
+    load: loadMarylandSourcesFromChart,
+  },
+  {
+    name: 'delaware',
+    enabled: () => envEnabled('CCTV_DELAWARE_ENABLED'),
+    load: loadDelawareSourcesFromDeldot,
   },
 ];
 /**

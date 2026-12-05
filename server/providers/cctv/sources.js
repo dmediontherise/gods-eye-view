@@ -51,6 +51,25 @@ import {
   SYDNEY_CENTER,
   NSW_MAX_VIEW_LABEL,
   DEFAULT_CALGARY_ROWS_URL,
+  DEFAULT_NYC_ROWS_URL,
+  DEFAULT_MARYLAND_ROWS_URL,
+  DEFAULT_MARYLAND_MAX_SOURCES,
+  MARYLAND_ANCHORS,
+  MARYLAND_MAX_CATALOG_BYTES,
+  DEFAULT_DELAWARE_ROWS_URL,
+  DELAWARE_VIDEO_ORIGIN,
+  DEFAULT_DELAWARE_MAX_SOURCES,
+  DELAWARE_ANCHORS,
+  DELAWARE_MAX_CATALOG_BYTES,
+  DEFAULT_MICHIGAN_ROWS_URL,
+  MICHIGAN_IMAGE_ORIGIN,
+  DEFAULT_MICHIGAN_MAX_SOURCES,
+  MICHIGAN_DETROIT,
+  MICHIGAN_MAX_CATALOG_BYTES,
+  NYC_IMAGE_ORIGIN,
+  DEFAULT_NYC_MAX_SOURCES,
+  NYC_DOWNTOWN,
+  NYC_MAX_CATALOG_BYTES,
   CALGARY_IMAGE_ORIGIN,
   DEFAULT_CALGARY_MAX_SOURCES,
   CALGARY_DOWNTOWN,
@@ -73,6 +92,10 @@ import {
   isLikelyTexasCoordinate,
   isLikelyNswCoordinate,
   isLikelyCalgaryCoordinate,
+  isLikelyNycCoordinate,
+  isLikelyMarylandCoordinate,
+  isLikelyDelawareCoordinate,
+  isLikelyMichiganCoordinate,
   cameraDisplayCode,
   rowArrayToObject,
   prioritizeSources,
@@ -1589,6 +1612,514 @@ export async function loadCalgarySourcesFromOpenData() {
   } catch (error) {
     console.warn(
       '[CCTV] Calgary camera download error:',
+      error?.message || error,
+    );
+    return [];
+  }
+}
+
+/**
+ * Pin a catalog frame URL to the NYC DOT camera API origin.
+ *
+ * @param {string|null|undefined} raw - `imageUrl` from the catalog.
+ * @returns {?string} Pinned HTTPS URL, or null when unusable.
+ */
+export function normalizeNycImageUrl(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text) return null;
+  let parsed;
+  try {
+    parsed = new URL(text);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  parsed.protocol = 'https:';
+  const upgraded = parsed.toString();
+  return upgraded.startsWith(NYC_IMAGE_ORIGIN) ? upgraded : null;
+}
+
+/**
+ * One NYC DOT catalog row -> one catalog source, or null.
+ *
+ * The catalog carries no facing, so the heading is the shared id-hash fallback
+ * at low confidence; the operator corrects it with the calibration gizmo. The
+ * `area` field is the borough, not a bearing.
+ *
+ * @param {object} record - Raw catalog row.
+ * @returns {?object}
+ */
+export function nycCameraToSource(record) {
+  if (!record || typeof record !== 'object') return null;
+  // `isOnline` is the string "true"/"false" in the live feed.
+  if (String(record.isOnline).toLowerCase() !== 'true') return null;
+  const lat = toFiniteNumber(record.latitude);
+  const lon = toFiniteNumber(record.longitude);
+  if (!isLikelyNycCoordinate(lat, lon)) return null;
+  const rawId = String(record.id ?? '').trim();
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(rawId)) return null;
+  const imageUrl = normalizeNycImageUrl(record.imageUrl);
+  if (!imageUrl) return null;
+  const cameraId = `nyc-${rawId}`;
+  const name =
+    String(record.name ?? '').trim() || `NYC Camera ${rawId.slice(0, 8)}`;
+  const borough = String(record.area ?? '').trim();
+
+  return {
+    id: cameraId,
+    name,
+    city: 'New York',
+    cityId: 'new-york',
+    provider: borough ? `NYC DOT (${borough})` : 'NYC DOT',
+    lat,
+    lon,
+    headingDeg: fallbackHeadingFromId(cameraId),
+    headingConfidence: 'low',
+    pitchDeg: -18,
+    fovDeg: 44,
+    rangeM: 145,
+    mountHeightM: 8,
+    groundElevationM: 10,
+    feedType: 'image',
+    url: imageUrl,
+    snapshotUrl: imageUrl,
+    sourceKind: 'nyc-dot',
+    license: 'NYC DOT Traffic Management Center public camera images',
+    code: cameraDisplayCode(name.toUpperCase()),
+  };
+}
+
+/**
+ * Fetch NYC DOT traffic cameras from the public TMC catalog, keyless.
+ *
+ * @returns {Promise<Array<object>>} Normalized camera source objects.
+ */
+export async function loadNycSourcesFromCatalog() {
+  try {
+    const endpoint = process.env.CCTV_NYC_ROWS_URL || DEFAULT_NYC_ROWS_URL;
+    const resp = await fetch(endpoint, {
+      headers: { Accept: 'application/json' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(CCTV_SOURCE_FETCH_TIMEOUT_MS),
+    });
+    const discard = async () => {
+      try {
+        await resp.body?.cancel();
+      } catch {
+        /* no-op */
+      }
+      return [];
+    };
+    if (resp.status >= 300 && resp.status < 400) {
+      console.warn('[CCTV] NYC catalog redirected; redirects are not followed');
+      return discard();
+    }
+    if (!resp.ok) {
+      console.warn('[CCTV] NYC camera download failed:', resp.status);
+      return discard();
+    }
+    const rows = await readResponseJsonCapped(resp, NYC_MAX_CATALOG_BYTES);
+    if (!Array.isArray(rows)) return [];
+    const cameras = [];
+    const seen = new Set();
+    for (const record of rows) {
+      const camera = nycCameraToSource(record);
+      if (!camera || seen.has(camera.id)) continue;
+      seen.add(camera.id);
+      cameras.push(camera);
+    }
+    const maxRaw = Number(
+      process.env.CCTV_NYC_MAX_SOURCES || DEFAULT_NYC_MAX_SOURCES,
+    );
+    const maxCount = Number.isFinite(maxRaw)
+      ? Math.max(8, Math.min(1000, Math.floor(maxRaw)))
+      : DEFAULT_NYC_MAX_SOURCES;
+    const prioritized = prioritizeSources(cameras, maxCount, [NYC_DOWNTOWN]);
+    console.log(
+      `[CCTV] Loaded NYC camera sources: ${cameras.length} (using nearest ${prioritized.length})`,
+    );
+    return prioritized;
+  } catch (error) {
+    console.warn('[CCTV] NYC camera download error:', error?.message || error);
+    return [];
+  }
+}
+
+/**
+ * Pull the frame URL out of a MiDrive row's embedded `<img>` markup and pin it
+ * to the MiDrive image host.
+ *
+ * Most rows point at `/thumbs/<name>.flv.jpg`, which 301-redirects to
+ * `/<name>.jpg`; the canonical path is used directly to save a hop per frame.
+ * Rows whose image lives on any other host (a handful of RWIS stills on the
+ * MDOT app server) are refused rather than proxied.
+ *
+ * @param {string|null|undefined} imageHtml - `image` field of the row.
+ * @returns {?string} Pinned HTTPS URL, or null when unusable.
+ */
+export function normalizeMichiganImageUrl(imageHtml) {
+  const match = /src="([^"]+)"/i.exec(String(imageHtml ?? ''));
+  if (!match) return null;
+  let parsed;
+  try {
+    parsed = new URL(match[1]);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  parsed.protocol = 'https:';
+  parsed.pathname = parsed.pathname.replace(
+    /^\/thumbs\/(.+?)\.flv\.jpg$/i,
+    '/$1.jpg',
+  );
+  const upgraded = parsed.toString();
+  return upgraded.startsWith(MICHIGAN_IMAGE_ORIGIN) ? upgraded : null;
+}
+
+const stripHtml = (value) =>
+  String(value ?? '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * One MiDrive row -> one catalog source, or null.
+ *
+ * The list carries no coordinate columns: the position and camera id live in
+ * the "Go to" map link inside the `county` field
+ * (`/MiDrive/map?cameras=true&lat=..&lon=..&id=1129`). The direction text
+ * ("Traffic closest to camera is traveling north.") is the direction of
+ * TRAFFIC, not a camera bearing, so no heading is derived from it.
+ *
+ * @param {object} record - Raw MiDrive row.
+ * @returns {?object}
+ */
+export function michiganCameraToSource(record) {
+  if (!record || typeof record !== 'object') return null;
+  const link = String(record.county ?? '');
+  const lat = toFiniteNumber(/[?&]lat=(-?[\d.]+)/.exec(link)?.[1]);
+  const lon = toFiniteNumber(/[?&]lon=(-?[\d.]+)/.exec(link)?.[1]);
+  if (!isLikelyMichiganCoordinate(lat, lon)) return null;
+  const rawId = /[?&]id=(\d+)/.exec(link)?.[1];
+  if (!rawId) return null;
+  const imageUrl = normalizeMichiganImageUrl(record.image);
+  if (!imageUrl) return null;
+  const cameraId = `mi-${rawId}`;
+  const name =
+    [stripHtml(record.route), stripHtml(record.location)]
+      .filter(Boolean)
+      .join(' ')
+      .trim() || `Michigan Camera ${rawId}`;
+  const county = stripHtml(String(record.county ?? '').split('<')[0]);
+
+  return {
+    id: cameraId,
+    name,
+    city: 'Michigan',
+    cityId: 'michigan',
+    provider: county ? `MDOT MiDrive (${county})` : 'MDOT MiDrive',
+    lat,
+    lon,
+    headingDeg: fallbackHeadingFromId(cameraId),
+    headingConfidence: 'low',
+    pitchDeg: -18,
+    fovDeg: 44,
+    rangeM: 145,
+    mountHeightM: 8,
+    groundElevationM: 200,
+    feedType: 'image',
+    url: imageUrl,
+    snapshotUrl: imageUrl,
+    sourceKind: 'michigan-midrive',
+    license: 'Michigan Department of Transportation MiDrive public cameras',
+    code: cameraDisplayCode(name.toUpperCase()),
+  };
+}
+
+/**
+ * Fetch Michigan DOT cameras from MiDrive, keyless.
+ *
+ * @returns {Promise<Array<object>>} Normalized camera source objects.
+ */
+export async function loadMichiganSourcesFromMiDrive() {
+  try {
+    const endpoint =
+      process.env.CCTV_MICHIGAN_ROWS_URL || DEFAULT_MICHIGAN_ROWS_URL;
+    const resp = await fetch(endpoint, {
+      headers: { Accept: 'application/json' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(CCTV_SOURCE_FETCH_TIMEOUT_MS),
+    });
+    const discard = async () => {
+      try {
+        await resp.body?.cancel();
+      } catch {
+        /* no-op */
+      }
+      return [];
+    };
+    if (resp.status >= 300 && resp.status < 400) {
+      console.warn(
+        '[CCTV] Michigan catalog redirected; redirects are not followed',
+      );
+      return discard();
+    }
+    if (!resp.ok) {
+      console.warn('[CCTV] Michigan camera download failed:', resp.status);
+      return discard();
+    }
+    const rows = await readResponseJsonCapped(resp, MICHIGAN_MAX_CATALOG_BYTES);
+    if (!Array.isArray(rows)) return [];
+    const cameras = [];
+    const seen = new Set();
+    for (const record of rows) {
+      const camera = michiganCameraToSource(record);
+      if (!camera || seen.has(camera.id)) continue;
+      seen.add(camera.id);
+      cameras.push(camera);
+    }
+    const maxRaw = Number(
+      process.env.CCTV_MICHIGAN_MAX_SOURCES || DEFAULT_MICHIGAN_MAX_SOURCES,
+    );
+    const maxCount = Number.isFinite(maxRaw)
+      ? Math.max(8, Math.min(1000, Math.floor(maxRaw)))
+      : DEFAULT_MICHIGAN_MAX_SOURCES;
+    const prioritized = prioritizeSources(cameras, maxCount, [
+      MICHIGAN_DETROIT,
+    ]);
+    console.log(
+      `[CCTV] Loaded Michigan camera sources: ${cameras.length} (using nearest ${prioritized.length})`,
+    );
+    return prioritized;
+  } catch (error) {
+    console.warn(
+      '[CCTV] Michigan camera download error:',
+      error?.message || error,
+    );
+    return [];
+  }
+}
+
+/** Shared "fetch a keyless JSON catalog, never follow redirects" helper. */
+async function fetchCatalogRows(endpoint, label, maxBytes) {
+  const resp = await fetch(endpoint, {
+    headers: { Accept: 'application/json' },
+    redirect: 'manual',
+    signal: AbortSignal.timeout(CCTV_SOURCE_FETCH_TIMEOUT_MS),
+  });
+  const discard = async () => {
+    try {
+      await resp.body?.cancel();
+    } catch {
+      /* no-op */
+    }
+    return null;
+  };
+  if (resp.status >= 300 && resp.status < 400) {
+    console.warn(
+      `[CCTV] ${label} catalog redirected; redirects are not followed`,
+    );
+    return discard();
+  }
+  if (!resp.ok) {
+    console.warn(`[CCTV] ${label} camera download failed:`, resp.status);
+    return discard();
+  }
+  return readResponseJsonCapped(resp, maxBytes);
+}
+
+/** Clamp a per-pack cap env value into [8, 1000]. */
+function packCap(envValue, fallback) {
+  const raw = Number(envValue || fallback);
+  return Number.isFinite(raw)
+    ? Math.max(8, Math.min(1000, Math.floor(raw)))
+    : fallback;
+}
+
+/**
+ * One Maryland CHART row -> one live-HLS catalog source, or null.
+ *
+ * The playlist is built from `cctvIp` + `id` exactly as CHART's own player
+ * does. The host must be a `*.sha.maryland.gov` stream server, so a poisoned
+ * catalog cannot point the relay anywhere else.
+ *
+ * @param {object} record - Raw CHART row.
+ * @returns {?object}
+ */
+export function marylandCameraToSource(record) {
+  if (!record || typeof record !== 'object') return null;
+  if (String(record.commMode).toUpperCase() !== 'ONLINE') return null;
+  if (String(record.opStatus).toUpperCase() !== 'OK') return null;
+  const lat = toFiniteNumber(record.lat);
+  const lon = toFiniteNumber(record.lon);
+  if (!isLikelyMarylandCoordinate(lat, lon)) return null;
+  const rawId = String(record.id ?? '').trim();
+  if (!/^[A-Za-z0-9]{8,64}$/.test(rawId)) return null;
+  const host = String(record.cctvIp ?? '')
+    .trim()
+    .toLowerCase();
+  if (!/^[a-z0-9-]+\.sha\.maryland\.gov$/.test(host)) return null;
+  const url = `https://${host}/rtplive/${rawId}/playlist.m3u8`;
+  const cameraId = `md-${rawId}`;
+  const name =
+    String(record.name ?? '').trim() ||
+    String(record.description ?? '').trim() ||
+    `Maryland Camera ${rawId.slice(0, 8)}`;
+
+  return {
+    id: cameraId,
+    name,
+    city: 'Maryland',
+    cityId: 'maryland',
+    provider: 'Maryland CHART (MDOT SHA)',
+    lat,
+    lon,
+    headingDeg: fallbackHeadingFromId(cameraId),
+    headingConfidence: 'low',
+    pitchDeg: -18,
+    fovDeg: 44,
+    rangeM: 145,
+    mountHeightM: 8,
+    groundElevationM: 60,
+    feedType: 'hls',
+    url,
+    snapshotUrl: '',
+    sourceKind: 'maryland-chart',
+    license: 'Maryland CHART public traffic cameras (MDOT SHA)',
+    code: cameraDisplayCode(name.toUpperCase()),
+  };
+}
+
+/**
+ * Fetch Maryland CHART cameras, keyless. Live HLS only.
+ *
+ * @returns {Promise<Array<object>>} Normalized camera source objects.
+ */
+export async function loadMarylandSourcesFromChart() {
+  try {
+    const rows = await fetchCatalogRows(
+      process.env.CCTV_MARYLAND_ROWS_URL || DEFAULT_MARYLAND_ROWS_URL,
+      'Maryland',
+      MARYLAND_MAX_CATALOG_BYTES,
+    );
+    if (!Array.isArray(rows)) return [];
+    const cameras = [];
+    const seen = new Set();
+    for (const record of rows) {
+      const camera = marylandCameraToSource(record);
+      if (!camera || seen.has(camera.id)) continue;
+      seen.add(camera.id);
+      cameras.push(camera);
+    }
+    const prioritized = prioritizeSources(
+      cameras,
+      packCap(
+        process.env.CCTV_MARYLAND_MAX_SOURCES,
+        DEFAULT_MARYLAND_MAX_SOURCES,
+      ),
+      MARYLAND_ANCHORS,
+    );
+    console.log(
+      `[CCTV] Loaded Maryland camera sources: ${cameras.length} (using nearest ${prioritized.length})`,
+    );
+    return prioritized;
+  } catch (error) {
+    console.warn(
+      '[CCTV] Maryland camera download error:',
+      error?.message || error,
+    );
+    return [];
+  }
+}
+
+/**
+ * One DelDOT row -> one live-HLS catalog source, or null. The https playlist
+ * (`urls.m3u8s`) is used and pinned to the DelDOT video origin.
+ *
+ * @param {object} record - Raw DelDOT row.
+ * @returns {?object}
+ */
+export function delawareCameraToSource(record) {
+  if (!record || typeof record !== 'object') return null;
+  if (record.enabled === false || record.status !== 'Active') return null;
+  const lat = toFiniteNumber(record.lat);
+  const lon = toFiniteNumber(record.lon);
+  if (!isLikelyDelawareCoordinate(lat, lon)) return null;
+  const rawId = String(record.id ?? '').trim();
+  if (!/^[A-Za-z0-9_-]{3,40}$/.test(rawId)) return null;
+  let playlist;
+  try {
+    playlist = new URL(String(record?.urls?.m3u8s ?? ''));
+  } catch {
+    return null;
+  }
+  if (playlist.origin !== DELAWARE_VIDEO_ORIGIN) return null;
+  const url = playlist.toString();
+  const cameraId = `de-${rawId}`;
+  const name = String(record.title ?? '').trim() || `Delaware Camera ${rawId}`;
+  const county = String(record.county ?? '').trim();
+
+  return {
+    id: cameraId,
+    name,
+    city: 'Delaware',
+    cityId: 'delaware',
+    provider: county ? `DelDOT (${county})` : 'DelDOT',
+    lat,
+    lon,
+    headingDeg: fallbackHeadingFromId(cameraId),
+    headingConfidence: 'low',
+    pitchDeg: -18,
+    fovDeg: 44,
+    rangeM: 145,
+    mountHeightM: 8,
+    groundElevationM: 20,
+    feedType: 'hls',
+    url,
+    snapshotUrl: '',
+    sourceKind: 'delaware-deldot',
+    license: 'Delaware DelDOT public traffic cameras',
+    code: cameraDisplayCode(name.toUpperCase()),
+  };
+}
+
+/**
+ * Fetch Delaware DelDOT cameras, keyless. Live HLS only.
+ *
+ * @returns {Promise<Array<object>>} Normalized camera source objects.
+ */
+export async function loadDelawareSourcesFromDeldot() {
+  try {
+    const payload = await fetchCatalogRows(
+      process.env.CCTV_DELAWARE_ROWS_URL || DEFAULT_DELAWARE_ROWS_URL,
+      'Delaware',
+      DELAWARE_MAX_CATALOG_BYTES,
+    );
+    const rows = payload?.videoCameras;
+    if (!Array.isArray(rows)) return [];
+    const cameras = [];
+    const seen = new Set();
+    for (const record of rows) {
+      const camera = delawareCameraToSource(record);
+      if (!camera || seen.has(camera.id)) continue;
+      seen.add(camera.id);
+      cameras.push(camera);
+    }
+    const prioritized = prioritizeSources(
+      cameras,
+      packCap(
+        process.env.CCTV_DELAWARE_MAX_SOURCES,
+        DEFAULT_DELAWARE_MAX_SOURCES,
+      ),
+      DELAWARE_ANCHORS,
+    );
+    console.log(
+      `[CCTV] Loaded Delaware camera sources: ${cameras.length} (using nearest ${prioritized.length})`,
+    );
+    return prioritized;
+  } catch (error) {
+    console.warn(
+      '[CCTV] Delaware camera download error:',
       error?.message || error,
     );
     return [];

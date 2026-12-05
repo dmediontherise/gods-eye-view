@@ -66,6 +66,7 @@ export const TXDOT_ANCHORS = [
   { lat: 30.2672, lon: -97.7431 }, // Austin
   { lat: 29.4241, lon: -98.4936 }, // San Antonio
   { lat: 29.7604, lon: -95.3698 }, // Houston
+  { lat: 29.7858, lon: -95.8244 }, // Katy
   { lat: 32.7767, lon: -96.797 }, // Dallas
   { lat: 32.7555, lon: -97.3308 }, // Fort Worth
 ];
@@ -255,3 +256,50 @@ export const CCTV_FRAME_MAX_BODY_BYTES = 16 * 1024 * 1024;
 export const CCTV_MEDIA_FETCH_TIMEOUT_MS = 15 * 1000;
 /** Declared size ceiling for fixed media responses. */
 export const CCTV_MEDIA_MAX_BODY_BYTES = 64 * 1024 * 1024;
+
+/** NYC DOT traffic cameras (webcams.nyctmc.org): one keyless JSON catalog for
+ * the five boroughs; each camera serves a JPEG still from the same host. */
+export const DEFAULT_NYC_ROWS_URL = 'https://webcams.nyctmc.org/api/cameras';
+/** The only origin NYC camera frames may come from. */
+export const NYC_IMAGE_ORIGIN = 'https://webcams.nyctmc.org/api/cameras/';
+export const DEFAULT_NYC_MAX_SOURCES = 500;
+/** Priority centre for the NYC cap: Times Square. */
+export const NYC_DOWNTOWN = { lat: 40.758, lon: -73.9855 };
+/** Hard ceiling on the NYC catalog body (~250 KB for ~970 cameras today). */
+export const NYC_MAX_CATALOG_BYTES = 4 * 1024 * 1024;
+
+/** MDOT MiDrive cameras: one keyless JSON list for Michigan; each row embeds an
+ * <img> tag whose frame is a still on the MiDrive image host. */
+export const DEFAULT_MICHIGAN_ROWS_URL =
+  'https://mdotjboss.state.mi.us/MiDrive/camera/list';
+/** The only origin Michigan camera frames may come from. */
+export const MICHIGAN_IMAGE_ORIGIN = 'https://micamerasimages.net/';
+export const DEFAULT_MICHIGAN_MAX_SOURCES = 300;
+/** Priority centre for the Michigan cap: downtown Detroit. */
+export const MICHIGAN_DETROIT = { lat: 42.3314, lon: -83.0458 };
+/** Hard ceiling on the Michigan catalog body (~550 KB for ~800 rows today). */
+export const MICHIGAN_MAX_CATALOG_BYTES = 6 * 1024 * 1024;
+
+/** Maryland CHART cameras: one keyless JSON catalog; every camera is a live
+ * HLS stream on a `strmr*.sha.maryland.gov` host (no still images exist). */
+export const DEFAULT_MARYLAND_ROWS_URL =
+  'https://chart.maryland.gov/DataFeeds/GetCamerasJSON';
+export const DEFAULT_MARYLAND_MAX_SOURCES = 250;
+/** Priority anchors: Baltimore and the DC-line suburbs. */
+export const MARYLAND_ANCHORS = [
+  { lat: 39.2904, lon: -76.6122 }, // Baltimore
+  { lat: 38.9847, lon: -77.0947 }, // Bethesda / DC line
+];
+export const MARYLAND_MAX_CATALOG_BYTES = 6 * 1024 * 1024;
+
+/** Delaware DelDOT cameras: one keyless JSON catalog; live HLS on
+ * video.deldot.gov (no still images exist). */
+export const DEFAULT_DELAWARE_ROWS_URL =
+  'https://tmc.deldot.gov/json/videocamera.json';
+export const DELAWARE_VIDEO_ORIGIN = 'https://video.deldot.gov';
+export const DEFAULT_DELAWARE_MAX_SOURCES = 250;
+export const DELAWARE_ANCHORS = [
+  { lat: 39.7391, lon: -75.5398 }, // Wilmington
+  { lat: 39.1582, lon: -75.5244 }, // Dover
+];
+export const DELAWARE_MAX_CATALOG_BYTES = 6 * 1024 * 1024;

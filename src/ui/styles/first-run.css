@@ -124,6 +124,32 @@
   border-radius: 3px;
 }
 
+.first-run-place {
+  margin: -0.15rem 0 0.1rem;
+}
+
+.first-run-place input {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  color: rgba(225, 244, 248, 0.95);
+  font: inherit;
+  background: rgba(7, 17, 25, 0.7);
+  border: 1px solid rgba(100, 200, 220, 0.28);
+  border-radius: 0.42rem;
+  box-sizing: border-box;
+}
+
+.first-run-place input::placeholder {
+  color: rgba(190, 225, 232, 0.5);
+}
+
+.first-run-place input:focus-visible {
+  border-color: rgba(54, 220, 255, 0.78);
+  outline: none;
+  box-shadow: 0 0 0 1px rgba(54, 220, 255, 0.3);
+}
+
 .first-run-choices button {
   display: grid;
   grid-template-columns: 1.7rem 1fr 1.3rem;

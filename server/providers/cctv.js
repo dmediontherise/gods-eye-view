@@ -17,6 +17,16 @@ import {
   CCTV_MAX_SOURCES_CEILING,
 } from './cctv/constants.js';
 import { sanitizeCctvRangeHeader } from './cctv/range.js';
+import {
+  HLS_MAX_PLAYLIST_BYTES,
+  HLS_MAX_SEGMENT_BYTES,
+  allowedHlsUrl,
+  decodeHlsRef,
+  fetchHlsResource,
+  looksLikePlaylist,
+  rewriteHlsPlaylist,
+} from './cctv/hls.js';
+import { readCappedResponseBytes } from './cctv/media.js';
 import { googleServerApiKey } from './places/google-key.js';
 export { CCTV_FRAME_FETCH_TIMEOUT_MS, fetchCctvImageFromUpstream };
 /**
@@ -61,6 +71,97 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
 
   /** Snapshot all camera health entries as an array. */
   const listHealth = () => Array.from(health.values());
+
+  /**
+   * Serve one HLS resource for a registered camera: the master/variant
+   * playlist (rewritten to route back here) or a media segment (piped).
+   * `target` is either the registered playlist URL or a decoded client ref;
+   * both are re-checked against the registered origin and path policy.
+   */
+  const relayHls = async (res, { source, cameraId, target }) => {
+    const fail = (status, error) => {
+      if (res.headersSent) return;
+      res.writeHead(status, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify({ error }));
+    };
+    const allowed = target ? allowedHlsUrl(source.url, target) : null;
+    if (!allowed) return fail(404, 'Unknown stream resource');
+    const downstream = watchDownstreamClose(res);
+    try {
+      const upstream = await fetchHlsResource(allowed.toString(), {
+        signal: downstream.signal,
+      });
+      if (downstream.closed) {
+        try {
+          await upstream?.body?.cancel();
+        } catch {
+          /* already closed */
+        }
+        return;
+      }
+      if (!upstream || !upstream.ok) {
+        try {
+          await upstream?.body?.cancel();
+        } catch {
+          /* already closed */
+        }
+        setHealth(cameraId, {
+          status: 'degraded',
+          sourceKind: 'upstream',
+          label: source.provider || 'Configured source',
+          message: upstream
+            ? `Upstream HTTP ${upstream.status}`
+            : 'Redirect refused',
+        });
+        return fail(upstream?.status || 502, 'Upstream stream unavailable');
+      }
+      const contentType = upstream.headers.get('content-type') || '';
+      if (looksLikePlaylist(contentType, allowed.pathname)) {
+        const bytes = await readCappedResponseBytes(
+          upstream,
+          HLS_MAX_PLAYLIST_BYTES,
+        );
+        if (!bytes) return fail(502, 'Playlist unavailable');
+        const body = rewriteHlsPlaylist(
+          bytes.toString('utf8'),
+          allowed.toString(),
+          cameraId,
+          (abs) => Boolean(allowedHlsUrl(source.url, abs)),
+        );
+        setHealth(cameraId, {
+          status: 'ok',
+          sourceKind: 'live',
+          label: source.provider || 'Configured source',
+          message: 'Live stream connected',
+        });
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.apple.mpegurl',
+          'Cache-Control': 'no-store',
+          'X-CCTV-Source': 'live-media',
+        });
+        res.end(body);
+        return;
+      }
+      const declared = Number(upstream.headers.get('content-length'));
+      if (Number.isFinite(declared) && declared > HLS_MAX_SEGMENT_BYTES) {
+        try {
+          await upstream.body?.cancel();
+        } catch {
+          /* already closed */
+        }
+        return fail(502, 'Segment exceeds size cap');
+      }
+      await proxyMediaResponse(res, upstream, { sourceHeader: 'live-media' });
+    } catch (error) {
+      if (downstream.closed) return;
+      const timedOut =
+        error?.name === 'AbortError' || error?.name === 'TimeoutError';
+      fail(timedOut ? 504 : 502, 'Stream relay failed');
+    }
+  };
 
   /** Build a JSON payload describing stream info (feedType, URLs) for a camera. */
   const buildStreamPayload = (source, cameraId) => {
@@ -194,12 +295,27 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
         }
 
         if (url.pathname.startsWith('/media/')) {
-          const cameraId =
-            decodeURIComponent(url.pathname.replace('/media/', '').trim()) ||
-            'camera';
+          const [idPart, relayMarker, relayRef] = url.pathname
+            .slice('/media/'.length)
+            .split('/');
+          const cameraId = decodeURIComponent(idPart.trim()) || 'camera';
           const source = sourceById.get(cameraId);
           const mediaUrl = source?.url || '';
           const feedType = normalizeFeedType(source?.feedType || 'image');
+
+          if (feedType === 'hls' && source) {
+            await relayHls(res, {
+              source,
+              cameraId,
+              target:
+                relayMarker === 'r'
+                  ? decodeHlsRef(relayRef)
+                  : relayMarker === undefined
+                    ? mediaUrl
+                    : null,
+            });
+            return;
+          }
 
           if (!mediaUrl || !/^https?:\/\//i.test(mediaUrl)) {
             setHealth(cameraId, {

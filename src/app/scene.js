@@ -1,6 +1,7 @@
 import { createApplicationOperations } from './operations.js';
 import * as Cesium from 'cesium';
 import { createApplicationViewer } from '../app/viewer.js';
+import { currentRenderSettings } from './performanceMode.js';
 import { registerDataCredits } from '../data/dataCredits.js';
 import { configureCreditKeyboardAccess } from '../creditKeyboard.js';
 import { MapStackController } from '../mapStackController.js';
@@ -44,9 +45,13 @@ export async function createApplicationScene({
   creditContainer.id = 'cesium-credits';
   document.body.appendChild(creditContainer);
   defer(() => creditContainer.remove());
+  const renderSettings = currentRenderSettings();
+  if (renderSettings.performanceMode)
+    console.info('[GEV] Performance mode on (?perf=0 to turn it off)');
   const viewer = createApplicationViewer({
     container: 'cesiumContainer',
     creditContainer,
+    renderSettings,
   });
   defer(() => {
     uninstallRenderGovernor(viewer);

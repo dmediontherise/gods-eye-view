@@ -4,6 +4,7 @@ import { promises as fsp } from 'node:fs';
 import { terrainHeightsProxy } from 'gods-eye-view/server/providers/terrain';
 import { tomtomProxy } from 'gods-eye-view/server/providers/traffic';
 import { firmsProxy } from 'gods-eye-view/server/providers/firms';
+import { nysdot511Proxy } from 'gods-eye-view/server/providers/nysdot511';
 import { gbfsProxy } from 'gods-eye-view/server/providers/gbfs';
 import { localProviderPlugins } from '../../server/providers/local.js';
 
@@ -62,6 +63,7 @@ test('standalone composition mounts every extracted provider exactly once withou
     terrainHeightsProxy,
     tomtomProxy,
     firmsProxy,
+    nysdot511Proxy,
     gbfsProxy,
   ])
     assert.equal(plugins.filter((p) => p.name === factory().name).length, 1);

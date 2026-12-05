@@ -367,6 +367,50 @@ export function isLikelyCalgaryCoordinate(lat, lon) {
   );
 }
 
+/** The five boroughs' extent, with slack for the harbour and the Nassau line. */
+export function isLikelyNycCoordinate(lat, lon) {
+  return (
+    isPlausibleLatLon(lat, lon) &&
+    lat >= 40.45 &&
+    lat <= 40.95 &&
+    lon >= -74.3 &&
+    lon <= -73.65
+  );
+}
+
+/** Michigan's extent: both peninsulas and Isle Royale. */
+export function isLikelyMichiganCoordinate(lat, lon) {
+  return (
+    isPlausibleLatLon(lat, lon) &&
+    lat >= 41.6 &&
+    lat <= 48.4 &&
+    lon >= -90.6 &&
+    lon <= -82.1
+  );
+}
+
+/** Maryland plus slack for the DC line and the Delaware border. */
+export function isLikelyMarylandCoordinate(lat, lon) {
+  return (
+    isPlausibleLatLon(lat, lon) &&
+    lat >= 37.8 &&
+    lat <= 39.8 &&
+    lon >= -79.6 &&
+    lon <= -75.0
+  );
+}
+
+/** Delaware's extent with slack for the bay. */
+export function isLikelyDelawareCoordinate(lat, lon) {
+  return (
+    isPlausibleLatLon(lat, lon) &&
+    lat >= 38.4 &&
+    lat <= 39.9 &&
+    lon >= -75.85 &&
+    lon <= -75.0
+  );
+}
+
 export function isLikelyFinlandCoordinate(lat, lon) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
   return lat >= 59.5 && lat <= 70.5 && lon >= 19 && lon <= 32;
